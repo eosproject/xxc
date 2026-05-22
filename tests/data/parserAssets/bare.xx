@@ -1,0 +1,39 @@
+package localdefs;
+
+import std.errors;
+
+namespace lde::misc {
+
+[[interface-compat:embed]] copyable interface extension IMakeable {
+    [[nodraftlock,xxpcp]]
+    void make() noexcept;
+}
+
+class MakeableImpl {
+  private:
+    [[nodraftlock,field:packed]] {
+        int32 state = 0;
+        bool1[8] sflagsw = {0};
+    }
+
+    string desc;
+
+  public:
+    /*
+        this func is used to compare states of 2 makeable impls (useless af)
+    */
+    void compareState(const MakeableImpl& impl) const noexcept {
+        if(this.state != impl.state) {
+            throw std::runtime_error("states aren't aligned well");
+        } 
+    }
+
+    // this func does really almost nothing useful
+    void make() noexcept {
+        this.desc = `multiline
+string
+            tested`;
+    }
+}
+
+}

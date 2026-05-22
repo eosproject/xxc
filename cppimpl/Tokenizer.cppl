@@ -1,0 +1,307 @@
+
+#include "hyper/common/ErrorHandler.hpp"
+#include <hyper/common/Error.hpp>
+#include <hyper/token/Token.hpp>
+#include <hyper/token/Tokenizer.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_set>
+
+namespace hyper {
+
+const std::size_t maxOpLength = 3;
+
+const std::unordered_set<std::string> keywords = {
+    "asm",
+    "double",
+    "new",
+    "switch",
+    "auto",
+    "else",
+    "operator",
+    "template",
+    "break",
+    "enum",
+    "private",
+    "case",
+    "extern",
+    "protected",
+    "throw",
+    "catch",
+    "float",
+    "public",
+    "try",
+    "char",
+    "for",
+    "register",
+    "typedef",
+    "class",
+    "friend",
+    "return",
+    "union",
+    "const",
+    "goto",
+    "short",
+    "unsigned",
+    "continue",
+    "if",
+    "signed",
+    "virtual",
+    "default",
+    "inline",
+    "sizeof",
+    "void",
+    "delete",
+    "int",
+    "static",
+    "volatile",
+    "do",
+    "long",
+    "struct",
+    "while",
+    "package",
+};
+
+const std::unordered_set<std::string> operators = {
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "=",
+    "<",
+    ">",
+    "!",
+    "~",
+    "&",
+    "|",
+    "^",
+    ".",
+    ",",
+    "?",
+    ":",
+    "#",
+    ";",
+    "'",
+    "\"",
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    "++",
+    "--",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "&&",
+    "||",
+    "<<",
+    ">>",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "&=",
+    "|=",
+    "^=",
+    "<<=",
+    ">>=",
+    "->",
+    "->*",
+    ".*",
+    "::",
+    "##",
+    "...",
+    "and",
+    "or",
+    "xor",
+    "not",
+};
+
+Tokenizer::Tokenizer() {}
+Tokenizer::Tokenizer(ErrorHandler __errorHandler) : errorHandler(__errorHandler) {}
+
+void Tokenizer::parseLiteral(char a, char literalClose) {
+    if (a == '\\') {
+        this->escaped = true;
+        this->token += a;
+    } else if (escaped) {
+        this->escaped = false;
+        this->token += a;
+    } else if (a == literalClose) {
+        this->finishToken();
+    } else {
+        this->token += a;
+    }
+};
+
+void Tokenizer::finishToken() {
+    if (this->type == Token::TokenUnknown && this->token == "")
+        return;
+
+    if (this->type == Token::TokenIdentifier) {
+        if (keywords.count(this->token)) {
+            this->type = Token::TokenKeyword;
+        } else if (operators.count(this->token)) {
+            this->type = Token::TokenOperator;
+        }
+        this->outputChannel->send(Token(this->type, this->token, this->last.first, this->column));
+    } else if (this->type == Token::TokenOperator) {
+        while (this->token.length() > 0) {
+            bool found = false;
+            for (int i = std::min(maxOpLength, this->token.length()); i > 0; i--) {
+                if (auto ntk = this->token.substr(0, i); operators.count(ntk)) {
+                    this->outputChannel->send(Token(this->type, ntk, this->last.first, this->column));
+                    this->column += i;
+                    this->token = this->token.substr(i);
+
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                this->errorHandler(Error{
+                    .line = this->last.first,
+                    .column = std::intptr_t(this->last.second.length()),
+                    .reason = "unexpected symbol sequence in operator",
+                    .snippet = this->last.second,
+                });
+            }
+        }
+
+    } else
+        this->outputChannel->send(Token(this->type, this->token, this->last.first, this->column));
+
+    this->token = "";
+    this->type = Token::Unknown;
+};
+
+void Tokenizer::processLine(const NumString &input) {
+
+    if (this->type == Token::TokenStringLiteral || this->type == Token::CharLiteral) {
+        this->errorHandler(Error{
+            .line = this->last.first,
+            .column = std::intptr_t(this->last.second.length()),
+            .reason = "unclosed string or char literal",
+            .snippet = this->last.second,
+        });
+    }
+
+    std::string newLine = input.second;
+
+    if (this->type == Token::QuoteLiteral) {
+        this->token += '\n';
+        if (auto pos = input.second.find_first_of('`'); pos != std::string::npos) {
+            this->token += input.second.substr(0, pos);
+            this->finishToken();
+            this->column = pos;
+            newLine = input.second.substr(pos + 1);
+        } else {
+            this->token += input.second;
+            return;
+        }
+    } else {
+        this->column = 0;
+    }
+
+    this->last = input;
+
+    for (char a = newLine[this->column]; this->column < newLine.length(); a = newLine[this->column++]) {
+        char next = this->column + 1 < newLine.length() ? newLine[this->column + 1] : 0;
+        if (this->commentedOut) {
+            if (a == '*' && next == '/') {
+                this->commentedOut--;
+                this->column++;
+            } else if (a == '/' && next == '*') {
+                this->commentedOut++;
+                this->column++;
+            }
+            continue;
+        }
+
+        if (a == '/') {
+            if (next == '/')
+                break;
+
+            if (next == '*') {
+                this->commentedOut = 1;
+                this->column++;
+                continue;
+            }
+        }
+
+        if (type == Token::TokenStringLiteral) {
+            this->parseLiteral(a, '"');
+            continue;
+        }
+        if (type == Token::CharLiteral) {
+            this->parseLiteral(a, '\'');
+            continue;
+        }
+
+        if (std::isspace(a)) {
+            if (this->type == Token::TokenIdentifier || this->type == Token::TokenNumber || this->type == Token::TokenOperator || this->type == Token::Unknown) {
+                this->finishToken();
+            }
+        } else if (std::isalpha(a) || a == '_') {
+            if (this->type == Token::TokenOperator)
+                this->finishToken();
+
+            if (this->type == Token::Unknown)
+                this->type = Token::TokenIdentifier;
+
+            if (this->type == Token::TokenNumber || this->type == Token::TokenIdentifier)
+                this->token += a;
+        } else if (std::isdigit(a)) {
+            if (this->type == Token::TokenOperator) {
+                if (this->token[this->token.length()] == '.') {
+                    this->token.erase(this->token.length() - 1);
+                    this->finishToken();
+                    this->token = ".";
+                } else {
+                    this->finishToken();
+                }
+            }
+            if (this->type == Token::Unknown)
+                this->type = Token::TokenNumber;
+
+            if (this->type == Token::TokenNumber || this->type == Token::TokenIdentifier)
+                this->token += a;
+
+        } else if (a == '.' && this->type == Token::TokenNumber) {
+            this->token += a;
+
+        } else if (a == '"') {
+            finishToken();
+            type = Token::TokenStringLiteral;
+
+        } else if (a == '`') {
+            finishToken();
+            type = Token::QuoteLiteral;
+        } else if (a == '\'') {
+            finishToken();
+            type = Token::CharLiteral;
+        } else {
+            if (type != Token::TokenOperator)
+                finishToken();
+            type = Token::TokenOperator;
+            this->token += a;
+        }
+    }
+}
+
+// const std::unordered_set<std::string> builtin_primitives = {
+//     "double",
+//     "auto",
+//     "float",
+//     "short",
+//     "int",
+//     "long",
+// };
+
+} // namespace hyper

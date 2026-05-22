@@ -1,0 +1,6 @@
+{
+    "package": "org.eosproject.xxc.tests.data.helloworld",
+    "aliases": {
+        "std": "org.eosproject.xxc.libstd"
+    }
+}

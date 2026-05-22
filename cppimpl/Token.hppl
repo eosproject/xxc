@@ -1,0 +1,24 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace hyper {
+struct Token {
+  public:
+    enum Type { TokenIdentifier, TokenOperator, TokenNumber, TokenStringLiteral, QuoteLiteral, CharLiteral, TokenKeyword, TokenUnknown } type = Unknown;
+    std::string token = "";
+    std::intptr_t line = 0, column = 0;
+
+    inline Token() {}
+    inline Token(const Token &token) = default;
+    inline Token(Token &&token) = default;
+
+    inline Token &operator=(const Token &token) = default;
+    inline Token &operator=(Token &&token) = default;
+
+    inline explicit Token(Type _type, const std::string &_token, std::intptr_t _line, std::intptr_t _column)
+        : type(_type), token(_token), line(_line), column(_column) {}
+};
+
+} // namespace hyper

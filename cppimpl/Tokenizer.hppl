@@ -1,0 +1,37 @@
+#pragma once
+
+#include "../common/ErrorHandler.hpp"
+#include "../token/Token.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace hyper {
+
+class Tokenizer {
+  public:
+    using NumString = std::pair<std::intptr_t, std::string>;
+
+  protected:
+    ErrorHandler errorHandler = nullptr;
+
+  protected:
+    std::string token = "";
+    NumString last = { 0, "" };
+    std::intptr_t column = 0;
+    Token::Type type = Token::Unknown;
+    int commentedOut = 0;
+    bool escaped = false;
+
+  protected:
+    void parseLiteral(char a, char literalClose);
+    void finishToken();
+
+  public:
+    Tokenizer();
+    Tokenizer(ErrorHandler errorHandler);
+
+    virtual void processLine(const NumString &input);
+};
+
+} // namespace hyper
