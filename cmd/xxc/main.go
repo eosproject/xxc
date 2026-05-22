@@ -52,7 +52,7 @@ func main() {
 							break
 						}
 
-						tokenizer := &tokenizer.Tokenizer{}
+						tokenizer := tokenizer.NewTokenizer()
 						if _, err = io.Copy(tokenizer, file); err != nil {
 							return fmt.Errorf("read and tokenize: %w", err)
 						}
@@ -84,7 +84,11 @@ func main() {
 						tokens = append(tokens, hyper.EOFToken)
 
 						parser := parser.New()
-						parser.Feed(tokens)
+						err := parser.Feed(tokens)
+
+						if err != nil {
+							log.Fatal(err)
+						}
 
 						ast = parser.Statements()
 

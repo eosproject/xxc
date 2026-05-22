@@ -136,6 +136,12 @@ type Tokenizer struct {
 	collector []hyper.Token
 }
 
+func NewTokenizer() *Tokenizer {
+	return &Tokenizer{
+		line: 1,
+	}
+}
+
 func (t *Tokenizer) closeUnfinished(appendix []rune) (tk hyper.Token) {
 	tkt := t.remainder
 	t.remainder = ""

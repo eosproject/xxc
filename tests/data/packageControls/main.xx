@@ -3,5 +3,10 @@ package org.eosproject.xxc.tests.data.packageControl;
 import org.eosproject.xxc.libstd.io
 import org.eosproject.xxc.libstd.wip;
 
+int noargs()
 int main(int test)
 int main2(int test, float, bip2_ccts)
+
+int withBody() {
+    int nested(a, b, c d);
+}

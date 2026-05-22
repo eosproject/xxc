@@ -39,17 +39,27 @@ type unfinishedFunctionDeclaration struct {
 	body    []hyper.Statement
 }
 
-type state struct {
-	scope               scope
-	unfinishedStatement any
-	statements          []hyper.Statement
-	lastScopeStatements []hyper.Statement
+type state interface {
+	scope() scope
+	emit(statement hyper.Statement)
+}
+
+type parserState struct {
+	state
+	unfinished hyper.Statement
+}
+
+func (p *parserState) emitUnfinished() {
+	p.emit(p.unfinished)
+	p.unfinished = nil
 }
 
 type Parser struct {
-	mu        sync.Mutex
-	rootState state
-	states    helpers.Stack[state]
+	mu sync.Mutex
+
+	rootStateStatements []hyper.Statement
+	rootState           *parserState
+	states              helpers.Stack[*parserState]
 
 	inwork  []hyper.Token
 	breaker int
@@ -60,11 +70,15 @@ type Parser struct {
 }
 
 func New() *Parser {
-	return &Parser{
-		rootState: state{
-			scope: scopeBlock,
+	var bs blockState
+	psr := &Parser{
+		rootState: &parserState{
+			state: &bs,
 		},
 	}
+	bs.statements = &psr.rootStateStatements
+
+	return psr
 }
 
 func (p *Parser) tok(offset int) *hyper.Token {
@@ -95,266 +109,21 @@ func (p *Parser) error(err error) {
 	p.errors = append(p.errors, err)
 }
 
-func (p *Parser) state() *state {
+func (p *Parser) state() *parserState {
 	lead := p.states.Leading()
 	if lead == nil {
-		return &p.rootState
+		return p.rootState
 	}
 
-	return lead
+	return *lead
+}
+
+func (p *Parser) pushState(st state) {
+	p.states.Push(&parserState{state: st})
 }
 
 func (p *Parser) isRootBlock() bool {
 	return p.states.Empty()
-}
-
-func (p *Parser) resolveBlock() bool {
-	tok := p.eat()
-	if tok == nil {
-		return false
-	}
-	switch tok.Type {
-	case hyper.TokenEOF:
-		return false
-	case hyper.TokenKeyword:
-		return p.resolveKeywordFirst()
-	// case hyper.TokenOperator:
-	// 	return p.resolveOperatorFirst()
-	case hyper.TokenIdentifier:
-		return p.resolveIdentifierFirst()
-	}
-
-	p.error(NewUnexpectedError(p.tok(0)))
-
-	return true
-}
-
-func (p *Parser) resolveIdentifierFirst() bool {
-	tok := p.eat()
-	if tok == nil {
-		return false
-	}
-	switch tok.Type {
-	case hyper.TokenIdentifier:
-		return p.resolveDeclaration()
-		// case hyper.TokenKeyword:
-		// 	// idk
-		// case hyper.TokenOperator:
-		// 	return p.resolveExpression()
-	}
-
-	p.error(NewUnexpectedError(p.tok(0)))
-
-	return true
-}
-
-func (p *Parser) resolveDeclaration() bool {
-	tok := p.peek()
-	if tok == nil {
-		return false
-	}
-	switch tok.Type {
-	// case hyper.TokenIdentifier:
-	// 	return p.resolveDeclaration()
-	// case hyper.TokenKeyword:
-	// 	// idk
-	}
-
-	if tok.Token == "(" {
-		return p.resolveFunctionDeclaration(nil)
-	}
-
-	p.error(NewUnexpectedError(tok))
-
-	return true
-}
-
-func (p *Parser) resolveFunctionDeclaration(f *statements.FunctionDeclaration) bool {
-	if f == nil {
-		typename := hyper.Typename{
-			Name: hyper.Identifier{
-				Fullname: p.tok(0).Token,
-			},
-		}
-		ident := hyper.Identifier{
-			Fullname: p.tok(1).Token,
-		}
-		f = &statements.FunctionDeclaration{
-			StatementType: hyper.FunctionDeclarationStatement,
-			Identifier:    &ident,
-			Returns: []statements.VariableDeclaration{
-				{
-					StatementType: hyper.VariableDeclarationStatement,
-					Typename:      typename,
-				},
-			},
-		}
-	}
-
-	if stmts := p.state().lastScopeStatements; stmts != nil {
-		for _, v := range stmts {
-			varDecl, ok := v.(statements.VariableDeclaration)
-			if !ok {
-				p.fatal = errors.New("wrong statement")
-			}
-			f.Params = append(f.Params, varDecl)
-		}
-		p.state().lastScopeStatements = nil
-	}
-
-	tok := p.peek()
-	if tok == nil {
-		return false
-	}
-	switch tok.Type {
-	case hyper.TokenIdentifier:
-		p.state().statements = append(p.state().statements, f)
-		p.state().unfinishedStatement = nil
-
-		return true
-		// 	return p.resolveDeclaration()
-		// case hyper.TokenKeyword:
-		// 	// idk
-	}
-	if tok.Token == "(" {
-		if f.Params != nil {
-			p.error(NewUnexpectedError(tok))
-
-			return true
-		}
-		p.state().unfinishedStatement = f
-		p.states.Push(state{
-			scope: scopePrototype,
-		})
-		p.eat()
-
-		return true
-	} else if tok.IsStatementBreaker() {
-		p.eat()
-
-		p.state().statements = append(p.state().statements, f)
-		p.state().unfinishedStatement = nil
-
-		return true
-	}
-
-	p.error(NewUnexpectedError(tok))
-
-	return true
-}
-
-func (p *Parser) resolveKeywordFirst() bool {
-	switch p.tok(0).Token {
-	case "package", "import":
-		if !p.isRootBlock() {
-			p.error(NewUnexpectedError(p.tok(0)))
-
-			return true
-		}
-		return p.resolvePackageControl()
-	}
-	p.error(NewUnexpectedError(p.tok(0)))
-
-	return true
-}
-
-// func (p *Parser) resolveOperatorFirst() bool {
-
-// }
-// func (p *Parser) resolveExpression() bool {
-
-// }
-
-func (p *Parser) resolvePackageControl() bool {
-	idExpected := true
-	concatPackageName := ""
-	for tok := p.peek(); tok != nil; tok = p.peek() {
-		if tok.IsStatementBreaker() {
-			p.state().statements = append(p.state().statements, statements.PackageControl{
-				StatementType: hyper.PackageControlStatement,
-				ControlType:   statements.PackageControlType(p.tok(0).Token),
-				PkgPath:       concatPackageName,
-			})
-			p.eat()
-
-			return true
-		}
-		if idExpected {
-			if tok.Type != hyper.TokenIdentifier {
-				p.error(NewUnexpectedError(tok))
-
-				return true
-			}
-			concatPackageName += tok.Token
-		} else {
-			if tok.Token != "." {
-				p.state().statements = append(p.state().statements, statements.PackageControl{
-					StatementType: hyper.PackageControlStatement,
-					ControlType:   statements.PackageControlType(p.tok(0).Token),
-					PkgPath:       concatPackageName,
-				})
-
-				return true
-			}
-			concatPackageName += "."
-		}
-
-		p.eat()
-		idExpected = !idExpected
-	}
-
-	return false
-}
-
-func (p *Parser) resolvePrototype() bool {
-	decl := statements.VariableDeclaration{
-		StatementType: hyper.VariableDeclarationStatement,
-	}
-
-	tok := p.eat()
-	if tok == nil {
-		return false
-	}
-	if tok.Type != hyper.TokenIdentifier {
-		// here may be variadics
-		p.error(NewUnexpectedError(tok))
-
-		return true
-	}
-	decl.Typename = hyper.Typename{
-		Name: hyper.Identifier{
-			Fullname: tok.Token,
-		},
-	}
-
-	tok = p.eat()
-	if tok == nil {
-		return false
-	}
-	if tok.Type == hyper.TokenIdentifier {
-		decl.Identifier = &hyper.Identifier{
-			Fullname: tok.Token,
-		}
-		tok = p.eat()
-		if tok == nil {
-			return false
-		}
-	}
-
-	if tok.Token != "," && tok.Token != ")" {
-		p.error(NewUnexpectedError(tok))
-
-		return true
-	}
-
-	p.state().statements = append(p.state().statements, decl)
-
-	if tok.Token == ")" {
-		state := p.states.MustPop()
-		p.state().lastScopeStatements = state.statements
-	}
-
-	return true
 }
 
 func (p *Parser) Feed(tokens []hyper.Token) error {
@@ -379,14 +148,14 @@ func (p *Parser) Feed(tokens []hyper.Token) error {
 }
 
 func (p *Parser) resolve() bool {
-	if p.state().unfinishedStatement != nil {
-		switch unfinished := p.state().unfinishedStatement.(type) {
+	if p.state().unfinished != nil {
+		switch unfinished := p.state().unfinished.(type) {
 		case *statements.FunctionDeclaration:
 			return p.resolveFunctionDeclaration(unfinished)
 		}
 	}
 
-	switch p.state().scope {
+	switch p.state().scope() {
 	case scopeBlock:
 		return p.resolveBlock()
 	case scopePrototype:
@@ -397,5 +166,5 @@ func (p *Parser) resolve() bool {
 }
 
 func (p *Parser) Statements() []hyper.Statement {
-	return p.rootState.statements
+	return p.rootStateStatements
 }
