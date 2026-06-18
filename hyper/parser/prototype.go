@@ -25,7 +25,7 @@ func (s *prototypeState) Resolve(p *Parser) bool {
 	}
 	if tok.Type != hyper.TokenIdentifier {
 		// here may be variadics
-		p.error(NewUnexpectedError(tok))
+		p.error(NewUnexpectedError(tok, "prototype typename"))
 
 		return true
 	}
@@ -50,7 +50,7 @@ func (s *prototypeState) Resolve(p *Parser) bool {
 	}
 
 	if tok.Token != "," && tok.Token != ")" {
-		p.error(NewUnexpectedError(tok))
+		p.error(NewUnexpectedError(tok, "prototype"))
 
 		return true
 	}

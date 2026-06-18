@@ -28,6 +28,7 @@ func (s *blockState) Resolve(p *Parser) bool {
 	case hyper.TokenEOF:
 		return false
 	case hyper.TokenKeyword:
+		p.back(1)
 		return s.resolveKeywordFirst(p)
 	case hyper.TokenIdentifier:
 		return s.resolveIdentifierFirst(p)
@@ -39,7 +40,7 @@ func (s *blockState) Resolve(p *Parser) bool {
 		return true
 	}
 
-	p.error(NewUnexpectedError(p.tok(0)))
+	p.error(NewUnexpectedError(tok, "block"))
 
 	return true
 }
@@ -58,7 +59,7 @@ func (s *blockState) resolveIdentifierFirst(p *Parser) bool {
 		// 	return p.resolveExpression()
 	}
 
-	p.error(NewUnexpectedError(p.tok(0)))
+	p.error(NewUnexpectedError(tok, "after identifier"))
 
 	return true
 }
@@ -82,28 +83,30 @@ func (s *blockState) resolveDeclaration(p *Parser) bool {
 
 		fds := &functionDeclarationState{f: funcDecl}
 
+		p.back(2)
 		p.pushState(fds)
 		s.emit(funcDecl)
 
 		return fds.Resolve(p)
 	}
 
-	p.error(NewUnexpectedError(tok))
+	p.error(NewUnexpectedError(tok, "declaration"))
 
 	return true
 }
 
 func (s *blockState) resolveKeywordFirst(p *Parser) bool {
-	switch p.tok(0).Token {
+	switch tok := p.eat(); tok.Token {
 	case "package", "import":
 		if !s.root {
-			p.error(NewUnexpectedError(p.tok(0)))
+			p.error(NewUnexpectedError(tok, "non-root block"))
 
 			return true
 		}
-		return s.resolvePackageControl(p)
+		return s.resolvePackageControl(p, tok)
+	default:
+		p.error(NewUnexpectedError(tok, "block"))
 	}
-	p.error(NewUnexpectedError(p.tok(0)))
 
 	return true
 }
@@ -115,23 +118,22 @@ func (s *blockState) resolveKeywordFirst(p *Parser) bool {
 
 // }
 
-func (s *blockState) resolvePackageControl(p *Parser) bool {
+func (s *blockState) resolvePackageControl(p *Parser, firstTok *hyper.Token) bool {
 	ctl := statements.PackageControl{
 		StatementType: hyper.PackageControlStatement,
-		ControlType:   statements.PackageControlType(p.tok(0).Token),
+		ControlType:   statements.PackageControlType(firstTok.Token),
 	}
 	idExpected := true
 
-	for tok := p.peek(); tok != nil; tok = p.peek() {
+	for tok := p.eat(); tok != nil; tok = p.eat() {
 		if tok.IsStatementBreaker() {
 			s.emit(ctl)
-			p.eat()
 
 			return true
 		}
 		if idExpected {
 			if tok.Type != hyper.TokenIdentifier {
-				p.error(NewUnexpectedError(tok))
+				p.error(NewUnexpectedError(tok, "package control"))
 
 				return true
 			}
@@ -139,13 +141,13 @@ func (s *blockState) resolvePackageControl(p *Parser) bool {
 		} else {
 			if tok.Token != "." {
 				s.emit(ctl)
+				p.back(1)
 
 				return true
 			}
 			ctl.PkgPath += "."
 		}
 
-		p.eat()
 		idExpected = !idExpected
 	}
 

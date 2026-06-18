@@ -12,15 +12,17 @@ type ParserError interface {
 }
 
 type UnexpectedError struct {
-	tok *hyper.Token
+	tok   *hyper.Token
+	where string
 }
 
 func (e UnexpectedError) Error() string {
 	return fmt.Sprintf(
-		"unexpected token %q at line %d, column %d",
+		"unexpected token %q at line %d, column %d on %s",
 		e.tok.Token,
 		e.tok.Line,
 		e.tok.Column,
+		e.where,
 	)
 }
 
@@ -28,9 +30,10 @@ func (e UnexpectedError) Token() hyper.Token {
 	return *e.tok
 }
 
-func NewUnexpectedError(tok *hyper.Token) *UnexpectedError {
+func NewUnexpectedError(tok *hyper.Token, where string) *UnexpectedError {
 	return &UnexpectedError{
-		tok: tok,
+		tok:   tok,
+		where: where,
 	}
 }
 

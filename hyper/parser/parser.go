@@ -43,14 +43,6 @@ func New() *Parser {
 	return psr
 }
 
-func (p *Parser) tok(offset int) *hyper.Token {
-	if p.breaker+offset >= len(p.inwork) {
-		return nil
-	}
-	return &p.inwork[p.breaker+offset]
-
-}
-
 func (p *Parser) peek() *hyper.Token {
 	if p.pointer >= len(p.inwork) {
 		return nil
@@ -65,6 +57,13 @@ func (p *Parser) eat() *hyper.Token {
 	token := p.inwork[p.pointer]
 	p.pointer++
 	return &token
+}
+
+func (p *Parser) back(n int) {
+	if p.pointer+n < 0 {
+		panic(errWrongExpectation)
+	}
+	p.pointer -= n
 }
 
 func (p *Parser) error(err error) {
