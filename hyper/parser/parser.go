@@ -5,61 +5,23 @@ import (
 	"sync"
 
 	"github.com/eosproject/xxc/hyper"
-	"github.com/eosproject/xxc/hyper/parser/statements"
 	"github.com/eosproject/xxc/internal/helpers"
 )
 
-// type route int
-
-// const (
-// 	nullRoute route = iota
-
-// 	// uncertain routes
-// 	startWithIDRoute
-// 	declarationRoute
-
-// 	// certain routes
-// 	packageControlRoute
-// 	functionDeclarationRoute
-// 	variableDeclarationRoute
-// 	functionInvocationRoute
-// )
-
-type scope int
-
-const (
-	scopeRootBlock scope = iota
-	scopePrototype
-	scopeBlock
-)
-
-type unfinishedFunctionDeclaration struct {
-	returns []statements.VariableDeclaration
-	params  []statements.VariableDeclaration
-	body    []hyper.Statement
+type State interface {
+	Resolve(*Parser) bool
 }
 
-type state interface {
-	scope() scope
-	emit(statement hyper.Statement)
-}
-
-type parserState struct {
-	state
-	unfinished hyper.Statement
-}
-
-func (p *parserState) emitUnfinished() {
-	p.emit(p.unfinished)
-	p.unfinished = nil
+func (p *Parser) pushState(st State) {
+	p.states.Push(st)
 }
 
 type Parser struct {
 	mu sync.Mutex
 
 	rootStateStatements []hyper.Statement
-	rootState           *parserState
-	states              helpers.Stack[*parserState]
+	rootState           *blockState
+	states              helpers.Stack[State]
 
 	inwork  []hyper.Token
 	breaker int
@@ -70,11 +32,11 @@ type Parser struct {
 }
 
 func New() *Parser {
-	var bs blockState
+	bs := blockState{
+		root: true,
+	}
 	psr := &Parser{
-		rootState: &parserState{
-			state: &bs,
-		},
+		rootState: &bs,
 	}
 	bs.statements = &psr.rootStateStatements
 
@@ -109,21 +71,13 @@ func (p *Parser) error(err error) {
 	p.errors = append(p.errors, err)
 }
 
-func (p *Parser) state() *parserState {
+func (p *Parser) state() State {
 	lead := p.states.Leading()
 	if lead == nil {
 		return p.rootState
 	}
 
 	return *lead
-}
-
-func (p *Parser) pushState(st state) {
-	p.states.Push(&parserState{state: st})
-}
-
-func (p *Parser) isRootBlock() bool {
-	return p.states.Empty()
 }
 
 func (p *Parser) Feed(tokens []hyper.Token) error {
@@ -135,7 +89,7 @@ func (p *Parser) Feed(tokens []hyper.Token) error {
 	p.breaker = 0
 	p.errors = nil
 
-	for p.resolve() {
+	for p.state().Resolve(p) {
 		if p.fatal != nil {
 			return p.fatal
 		}
@@ -145,24 +99,6 @@ func (p *Parser) Feed(tokens []hyper.Token) error {
 	p.inwork = p.inwork[p.breaker:]
 
 	return errors.Join(p.errors...)
-}
-
-func (p *Parser) resolve() bool {
-	if p.state().unfinished != nil {
-		switch unfinished := p.state().unfinished.(type) {
-		case *statements.FunctionDeclaration:
-			return p.resolveFunctionDeclaration(unfinished)
-		}
-	}
-
-	switch p.state().scope() {
-	case scopeBlock:
-		return p.resolveBlock()
-	case scopePrototype:
-		return p.resolvePrototype()
-	}
-
-	return false
 }
 
 func (p *Parser) Statements() []hyper.Statement {

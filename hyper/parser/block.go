@@ -6,19 +6,17 @@ import (
 )
 
 type blockState struct {
+	root bool
+
 	statements *[]hyper.Statement
 	unfinished hyper.Statement
-}
-
-func (s *blockState) scope() scope {
-	return scopeBlock
 }
 
 func (s *blockState) emit(statement hyper.Statement) {
 	*s.statements = append(*s.statements, statement)
 }
 
-func (p *Parser) resolveBlock() bool {
+func (s *blockState) Resolve(p *Parser) bool {
 	tok := p.eat()
 	if tok == nil {
 		return false
@@ -30,12 +28,12 @@ func (p *Parser) resolveBlock() bool {
 	case hyper.TokenEOF:
 		return false
 	case hyper.TokenKeyword:
-		return p.resolveKeywordFirst()
+		return s.resolveKeywordFirst(p)
 	case hyper.TokenIdentifier:
-		return p.resolveIdentifierFirst()
+		return s.resolveIdentifierFirst(p)
 	}
 
-	if tok.Token == "}" && !p.isRootBlock() {
+	if tok.Token == "}" && !s.root {
 		p.states.MustPop()
 
 		return true
@@ -46,14 +44,14 @@ func (p *Parser) resolveBlock() bool {
 	return true
 }
 
-func (p *Parser) resolveIdentifierFirst() bool {
+func (s *blockState) resolveIdentifierFirst(p *Parser) bool {
 	tok := p.eat()
 	if tok == nil {
 		return false
 	}
 	switch tok.Type {
 	case hyper.TokenIdentifier:
-		return p.resolveDeclaration()
+		return s.resolveDeclaration(p)
 		// case hyper.TokenKeyword:
 		// 	// idk
 		// case hyper.TokenOperator:
@@ -65,7 +63,7 @@ func (p *Parser) resolveIdentifierFirst() bool {
 	return true
 }
 
-func (p *Parser) resolveDeclaration() bool {
+func (s *blockState) resolveDeclaration(p *Parser) bool {
 	tok := p.peek()
 	if tok == nil {
 		return false
@@ -78,73 +76,16 @@ func (p *Parser) resolveDeclaration() bool {
 	}
 
 	if tok.Token == "(" {
-		return p.resolveFunctionDeclaration(nil)
-	}
-
-	p.error(NewUnexpectedError(tok))
-
-	return true
-}
-
-func (p *Parser) resolveFunctionDeclaration(f *statements.FunctionDeclaration) bool {
-	if f == nil {
-		f = &statements.FunctionDeclaration{
+		funcDecl := &statements.FunctionDeclaration{
 			StatementType: hyper.FunctionDeclarationStatement,
-			Identifier: &hyper.Identifier{
-				Fullname: p.tok(1).Token,
-			},
-			Returns: []statements.VariableDeclaration{
-				{
-					StatementType: hyper.VariableDeclarationStatement,
-					Typename: hyper.Typename{
-						Name: hyper.Identifier{
-							Fullname: p.tok(0).Token,
-						},
-					},
-				},
-			},
 		}
-	}
 
-	tok := p.peek()
-	if tok == nil {
-		return false
-	}
-	switch tok.Type {
-	case hyper.TokenIdentifier:
-		p.state().emit(f)
-		p.state().unfinished = nil
+		fds := &functionDeclarationState{f: funcDecl}
 
-		return true
-	}
-	if tok.Token == "(" {
-		if f.Params != nil {
-			p.error(NewUnexpectedError(tok))
+		p.pushState(fds)
+		s.emit(funcDecl)
 
-			return true
-		}
-		p.state().unfinished = f
-		p.pushState(&prototypeState{functionParams: f})
-		p.eat()
-
-		return true
-	} else if tok.Token == "{" {
-		if f.Body != nil {
-			p.error(NewUnexpectedError(tok))
-
-			return true
-		}
-		p.state().unfinished = f
-		p.pushState(&blockState{statements: &f.Body})
-		p.eat()
-
-		return true
-	} else if tok.IsStatementBreaker() {
-		p.state().emit(f)
-		p.state().unfinished = nil
-		p.eat()
-
-		return true
+		return fds.Resolve(p)
 	}
 
 	p.error(NewUnexpectedError(tok))
@@ -152,38 +93,38 @@ func (p *Parser) resolveFunctionDeclaration(f *statements.FunctionDeclaration) b
 	return true
 }
 
-func (p *Parser) resolveKeywordFirst() bool {
+func (s *blockState) resolveKeywordFirst(p *Parser) bool {
 	switch p.tok(0).Token {
 	case "package", "import":
-		if !p.isRootBlock() {
+		if !s.root {
 			p.error(NewUnexpectedError(p.tok(0)))
 
 			return true
 		}
-		return p.resolvePackageControl()
+		return s.resolvePackageControl(p)
 	}
 	p.error(NewUnexpectedError(p.tok(0)))
 
 	return true
 }
 
-// func (p *Parser) resolveOperatorFirst() bool {
+// func (s *blockState) resolveOperatorFirst() bool {
 
 // }
-// func (p *Parser) resolveExpression() bool {
+// func (s *blockState) resolveExpression() bool {
 
 // }
 
-func (p *Parser) resolvePackageControl() bool {
+func (s *blockState) resolvePackageControl(p *Parser) bool {
+	ctl := statements.PackageControl{
+		StatementType: hyper.PackageControlStatement,
+		ControlType:   statements.PackageControlType(p.tok(0).Token),
+	}
 	idExpected := true
-	concatPackageName := ""
+
 	for tok := p.peek(); tok != nil; tok = p.peek() {
 		if tok.IsStatementBreaker() {
-			p.state().emit(statements.PackageControl{
-				StatementType: hyper.PackageControlStatement,
-				ControlType:   statements.PackageControlType(p.tok(0).Token),
-				PkgPath:       concatPackageName,
-			})
+			s.emit(ctl)
 			p.eat()
 
 			return true
@@ -194,18 +135,14 @@ func (p *Parser) resolvePackageControl() bool {
 
 				return true
 			}
-			concatPackageName += tok.Token
+			ctl.PkgPath += tok.Token
 		} else {
 			if tok.Token != "." {
-				p.state().emit(statements.PackageControl{
-					StatementType: hyper.PackageControlStatement,
-					ControlType:   statements.PackageControlType(p.tok(0).Token),
-					PkgPath:       concatPackageName,
-				})
+				s.emit(ctl)
 
 				return true
 			}
-			concatPackageName += "."
+			ctl.PkgPath += "."
 		}
 
 		p.eat()

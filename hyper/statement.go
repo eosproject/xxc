@@ -12,6 +12,11 @@ type Statement interface {
 	Type() StatementType
 }
 
+type ExpressionStatement interface {
+	Statement
+	Precedence() int
+}
+
 type Identifier struct {
 	Fullname string `json:"fullname"`
 }

@@ -9,23 +9,7 @@ type prototypeState struct {
 	functionParams *statements.FunctionDeclaration
 }
 
-func (s *prototypeState) scope() scope {
-	return scopePrototype
-}
-
-func (s *prototypeState) emit(statement hyper.Statement) {
-	varDecl, ok := statement.(statements.VariableDeclaration)
-	if !ok {
-		panic(errWrongExpectation)
-	}
-
-	switch {
-	case s.functionParams != nil:
-		s.functionParams.Params = append(s.functionParams.Params, varDecl)
-	}
-}
-
-func (p *Parser) resolvePrototype() bool {
+func (s *prototypeState) Resolve(p *Parser) bool {
 	tok := p.eat()
 	if tok == nil {
 		return false
@@ -71,7 +55,10 @@ func (p *Parser) resolvePrototype() bool {
 		return true
 	}
 
-	p.state().emit(decl)
+	switch {
+	case s.functionParams != nil:
+		s.functionParams.Params = append(s.functionParams.Params, decl)
+	}
 
 	if tok.Token == ")" {
 		p.states.MustPop()
