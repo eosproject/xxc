@@ -10,51 +10,92 @@ type expressionState struct {
 	emissionFunc func(hyper.Statement)
 	root, anchor *expressionStatement
 	latestParser *Parser
+	forceClosed  bool
 }
 
 func (s *expressionState) Resolve(p *Parser) bool {
 	s.latestParser = p
 	for tok := p.eat(); tok != nil; tok = p.eat() {
-		if tok.IsStatementBreaker() {
+		if tok.IsStatementBreaker() || s.forceClosed {
 			p.back(1)
 			if stmt := s.root.statement(); stmt != nil {
 				s.emissionFunc(stmt)
 			}
 			p.states.MustPop()
+
 			return true
 		}
-		s.resolve(tok)
+
+		if tok.Token == "," {
+			s.emissionFunc(s.root.statement())
+			p.states.MustPop()
+
+			return true
+		}
+
+		breaks := s.resolve(tok)
+		if s.forceClosed {
+			p.back(1)
+		}
+
+		if breaks {
+			return true
+		}
 	}
 	return true
 }
 
-func (s *expressionState) resolve(tok *hyper.Token) {
+func (s *expressionState) resolve(tok *hyper.Token) bool {
 	if tok.IsBinaryOperation() {
 		s.pushOperator(tok)
 
-		return
+		return false
+	}
+
+	if tok.Token == "(" && s.anchor != nil && s.anchor.finished() {
+		s.anchor = &expressionStatement{
+			parent:     s.anchor.parent,
+			first:      s.anchor,
+			invocation: true,
+		}
+		if s.anchor.first.parent == nil {
+			s.root = s.anchor
+		}
+		s.anchor.first.parent = s.anchor
+
+		s.latestParser.pushState(&prototypeState{
+			invocationArgs: &s.anchor.args,
+		})
+
+		return true
 	}
 
 	if tok.IsBraceClosing() {
 		if s.anchor == nil {
-			s.latestParser.error(NewUnexpectedError(tok, "unopened brace"))
+			s.forceClosed = true
+
+			return false
 		}
 		node := s.anchor
 
-		for node.parent != nil && node.braced == nil {
+		for node != nil && node.parent != nil && node.braced == nil {
 			node = node.parent
 		}
 
-		if node.braced == nil {
-			s.latestParser.error(NewUnexpectedError(tok, "unopened brace"))
+		if node == nil || node.braced == nil {
+			s.forceClosed = true
+
+			return false
 		}
 
 		s.anchor = node
 
-		return
+		return false
 	}
 
 	s.push(tok)
+
+	return false
 }
 
 func (s *expressionState) push(tok *hyper.Token) {
@@ -196,12 +237,15 @@ func precede(op1, op2 string) bool {
 }
 
 type expressionStatement struct {
-	parent          *expressionStatement
-	first, second   *expressionStatement
-	operation       string
-	prefix, postfix bool
-	braced          *expressionStatement
-	brace           string
+	parent        *expressionStatement
+	first, second *expressionStatement
+	operation     string
+	invocation    bool
+	args          []hyper.Statement
+
+	// prefix, postfix bool
+	braced *expressionStatement
+	brace  string
 
 	identifier *hyper.Identifier
 	number     *decimal.Decimal
@@ -234,7 +278,15 @@ func (s *expressionStatement) statement() hyper.Statement { // TODO: check unful
 		}
 	}
 
-	if s.operation != "" && !s.postfix && !s.prefix {
+	if s.invocation {
+		return &statements.FunctionInvocation{
+			StatementType: hyper.FunctionInvocationStatement,
+			Func:          s.first.statement(),
+			Args:          s.args,
+		}
+	}
+
+	if s.operation != "" {
 		if s.first == nil || s.second == nil {
 			return nil
 		}
@@ -251,6 +303,22 @@ func (s *expressionStatement) statement() hyper.Statement { // TODO: check unful
 	}
 
 	return nil
+}
+
+func (s *expressionStatement) finished() bool {
+	if s.number != nil || s.string != nil || s.identifier != nil {
+		return true
+	}
+
+	if s.operation != "" {
+		return s.first != nil && s.second != nil
+	}
+
+	if s.brace != "" {
+		return s.braced != nil
+	}
+
+	return false
 }
 
 func (s *expressionStatement) track() string {
@@ -270,7 +338,7 @@ func (s *expressionStatement) track() string {
 		return s.identifier.Fullname
 	}
 
-	if s.operation != "" && !s.postfix && !s.prefix {
+	if s.operation != "" {
 		return "(" + s.first.track() + " " + s.operation + " " + s.second.track() + ")"
 	}
 

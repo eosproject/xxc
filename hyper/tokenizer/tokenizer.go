@@ -375,6 +375,10 @@ func (t *Tokenizer) secondPhaseTokenize(tokens []hyper.Token) (result []hyper.To
 					t.accumulator.Token += v.Token
 
 					continue
+				} else if (v.Token == "::" || v.Token == ".") && t.accumulator.Type == hyper.TokenIdentifier {
+					t.accumulator.Token += v.Token
+
+					continue
 				} else {
 					result = append(result, *t.accumulator)
 				}
@@ -420,10 +424,15 @@ func (t *Tokenizer) secondPhaseTokenize(tokens []hyper.Token) (result []hyper.To
 				v.Type = hyper.TokenKeyword
 			}
 			if t.accumulator != nil {
-				result = append(result, *t.accumulator)
-				t.accumulator = nil
+				if strings.HasSuffix(t.accumulator.Token, "::") || t.accumulator.Token[len(t.accumulator.Token)-1] == '.' {
+					t.accumulator.Token += v.Token
+				} else {
+					result = append(result, *t.accumulator)
+					t.accumulator = &v
+				}
+			} else {
+				t.accumulator = &v
 			}
-			result = append(result, v)
 		default:
 			if t.accumulator != nil {
 				result = append(result, *t.accumulator)

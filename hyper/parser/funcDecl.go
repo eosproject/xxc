@@ -44,7 +44,7 @@ func (s *functionDeclarationState) Resolve(p *Parser) bool {
 
 			return true
 		}
-		p.pushState(&prototypeState{functionParams: s.f})
+		p.pushState(&prototypeState{functionParams: &s.f.Params})
 
 		return true
 	} else if tok.Token == "{" {

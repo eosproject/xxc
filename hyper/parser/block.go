@@ -24,6 +24,13 @@ func (s *blockState) Resolve(p *Parser) bool {
 	if tok.IsStatementBreaker() {
 		return true
 	}
+
+	if tok.Token == "}" && !s.root {
+		p.states.MustPop()
+
+		return true
+	}
+
 	switch tok.Type {
 	case hyper.TokenEOF:
 		return false
@@ -35,12 +42,6 @@ func (s *blockState) Resolve(p *Parser) bool {
 	case hyper.TokenOperator, hyper.TokenNumber, hyper.TokenStringLiteral:
 		p.back(1)
 		return s.resolveOperatorFirst(p)
-	}
-
-	if tok.Token == "}" && !s.root {
-		p.states.MustPop()
-
-		return true
 	}
 
 	p.error(NewUnexpectedError(tok, "block"))
@@ -56,9 +57,15 @@ func (s *blockState) resolveIdentifierFirst(p *Parser) bool {
 	switch tok.Type {
 	case hyper.TokenIdentifier:
 		return s.resolveDeclaration(p)
-		// case hyper.TokenKeyword:
-		// 	// idk
-		// case hyper.TokenOperator:
+	// case hyper.TokenKeyword:
+	// 	// idk
+	case hyper.TokenOperator:
+		p.back(2)
+		p.pushState(&expressionState{
+			emissionFunc: s.emit,
+		})
+
+		return true
 		// 	return p.resolveExpression()
 	}
 

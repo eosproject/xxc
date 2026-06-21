@@ -6,6 +6,7 @@ const (
 	PackageControlStatement      StatementType = "pkg_control"
 	VariableDeclarationStatement StatementType = "var_decl"
 	FunctionDeclarationStatement StatementType = "func_decl"
+	FunctionInvocationStatement  StatementType = "func_invoke"
 	IdentifierReferenceStatement StatementType = "identifier_reference"
 	NumberLiteralStatement       StatementType = "num_literal"
 	StringLiteralStatement       StatementType = "str_literal"

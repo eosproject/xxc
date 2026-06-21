@@ -6,7 +6,8 @@ import (
 )
 
 type prototypeState struct {
-	functionParams *statements.FunctionDeclaration
+	functionParams *[]statements.VariableDeclaration
+	invocationArgs *[]hyper.Statement
 }
 
 func (s *prototypeState) Resolve(p *Parser) bool {
@@ -20,6 +21,30 @@ func (s *prototypeState) Resolve(p *Parser) bool {
 		return true
 	}
 
+	switch {
+	case s.functionParams != nil:
+		if !s.resolveVarDecl(tok, p) {
+			return false
+		}
+	case s.invocationArgs != nil:
+		p.back(1)
+		p.pushState(&expressionState{
+			emissionFunc: func(stmt hyper.Statement) {
+				*s.invocationArgs = append(*s.invocationArgs, stmt)
+			},
+		})
+
+		return true
+	}
+
+	if tok.Token == ")" {
+		p.states.MustPop()
+	}
+
+	return true
+}
+
+func (s *prototypeState) resolveVarDecl(tok *hyper.Token, p *Parser) bool {
 	decl := statements.VariableDeclaration{
 		StatementType: hyper.VariableDeclarationStatement,
 	}
@@ -55,14 +80,7 @@ func (s *prototypeState) Resolve(p *Parser) bool {
 		return true
 	}
 
-	switch {
-	case s.functionParams != nil:
-		s.functionParams.Params = append(s.functionParams.Params, decl)
-	}
-
-	if tok.Token == ")" {
-		p.states.MustPop()
-	}
+	*s.functionParams = append(*s.functionParams, decl)
 
 	return true
 }
