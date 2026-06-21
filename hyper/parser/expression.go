@@ -6,16 +6,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// import "github.com/eosproject/xxc/hyper"
-
 type expressionState struct {
 	emissionFunc func(hyper.Statement)
 	root, anchor *expressionStatement
+	latestParser *Parser
 }
 
 func (s *expressionState) Resolve(p *Parser) bool {
+	s.latestParser = p
 	for tok := p.eat(); tok != nil; tok = p.eat() {
-		println(s.root.track())
 		if tok.IsStatementBreaker() {
 			p.back(1)
 			if stmt := s.root.statement(); stmt != nil {
@@ -31,16 +30,23 @@ func (s *expressionState) Resolve(p *Parser) bool {
 
 func (s *expressionState) resolve(tok *hyper.Token) {
 	if tok.IsBinaryOperation() {
-		s.pushOperator(tok.Token)
+		s.pushOperator(tok)
 
 		return
 	}
 
 	if tok.IsBraceClosing() {
+		if s.anchor == nil {
+			s.latestParser.error(NewUnexpectedError(tok, "unopened brace"))
+		}
 		node := s.anchor
 
 		for node.parent != nil && node.braced == nil {
 			node = node.parent
+		}
+
+		if node.braced == nil {
+			s.latestParser.error(NewUnexpectedError(tok, "unopened brace"))
 		}
 
 		s.anchor = node
@@ -48,22 +54,16 @@ func (s *expressionState) resolve(tok *hyper.Token) {
 		return
 	}
 
-	s.push(nud(tok))
+	s.push(tok)
 }
 
-/*
+func (s *expressionState) push(tok *hyper.Token) {
+	leaf := s.nud(tok)
 
-nil
-A{brace}
-{braceA{1}}
-{braceA{{1}+}}
-P{brace{{1}+A{1}}}
-A{brace{{1}+{1}}}
+	if leaf == nil {
+		return
+	}
 
-
-*/
-
-func (s *expressionState) push(leaf *expressionStatement) {
 	if s.root == nil {
 		s.root = leaf
 		s.anchor = leaf
@@ -72,8 +72,16 @@ func (s *expressionState) push(leaf *expressionStatement) {
 	}
 
 	if s.anchor.brace != "" {
+		if s.anchor.braced != nil {
+			s.latestParser.error(NewUnexpectedError(tok, "after closed brace"))
+			return
+		}
 		s.anchor.braced = leaf
 	} else {
+		if s.anchor.second != nil {
+			s.latestParser.error(NewUnexpectedError(tok, "after finished binary expression"))
+			return
+		}
 		s.anchor.second = leaf
 	}
 
@@ -81,14 +89,25 @@ func (s *expressionState) push(leaf *expressionStatement) {
 	s.anchor = leaf
 }
 
-func (s *expressionState) pushOperator(op string) {
+func (s *expressionState) pushOperator(tok *hyper.Token) {
+	if s.anchor == nil {
+		s.latestParser.error(NewUnexpectedError(tok, "beginning of expression expected"))
+
+		return
+	}
 	node := s.anchor
 
-	for node.parent != nil && node.parent.braced == nil && !precede(op, node.parent.operation) {
+	for node.parent != nil && node.parent.braced == nil && !precede(tok.Token, node.parent.operation) {
 		node = node.parent
 	}
 
-	newOp := &expressionStatement{first: node, operation: op, parent: node.parent}
+	if node.operation != "" && node.second == nil {
+		s.latestParser.error(NewUnexpectedError(tok, "finishing of binary expression expected"))
+
+		return
+	}
+
+	newOp := &expressionStatement{first: node, operation: tok.Token, parent: node.parent}
 	if node.parent != nil {
 		if node.parent.braced != nil {
 			node.parent.braced = newOp
@@ -102,11 +121,26 @@ func (s *expressionState) pushOperator(op string) {
 	s.anchor = newOp
 }
 
-func nud(tok *hyper.Token) *expressionStatement {
+func splitValueUnit(s string) (unit, value string) {
+	i := len(s)
+	for i > 0 {
+		c := s[i-1]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+			i--
+		} else {
+			break
+		}
+	}
+	return s[i:], s[:i]
+}
+
+func (s *expressionState) nud(tok *hyper.Token) *expressionStatement {
 	switch tok.Type {
 	case hyper.TokenNumber:
+		_, value := splitValueUnit(tok.Token)
+
 		return &expressionStatement{
-			number: new(decimal.RequireFromString(tok.Token)), //TODO: consider postfixes
+			number: new(decimal.RequireFromString(value)), //TODO: consider postfixes
 		}
 	case hyper.TokenStringLiteral:
 		return &expressionStatement{
@@ -126,6 +160,8 @@ func nud(tok *hyper.Token) *expressionStatement {
 		}
 	}
 
+	s.latestParser.error(NewUnexpectedError(tok, "expression"))
+
 	return nil
 }
 
@@ -142,6 +178,8 @@ func precede(op1, op2 string) bool {
 		op1prec = 10
 	case "*", "/":
 		op1prec = 20
+	default:
+		panic(errWrongExpectation)
 	}
 	switch op2 {
 	case "==", "<", ">", "<=", ">=":
@@ -150,6 +188,8 @@ func precede(op1, op2 string) bool {
 		op2prec = 10
 	case "*", "/":
 		op2prec = 20
+	default:
+		panic(errWrongExpectation)
 	}
 
 	return op1prec > op2prec
@@ -168,24 +208,7 @@ type expressionStatement struct {
 	string     *string
 }
 
-// func (s *expressionStatement) rightmostUnfinished() *expressionStatement {
-// 	if s == nil {
-// 		return nil
-// 	}
-
-// 	v := s
-// 	for v.operation != "" && v.second != nil {
-// 		v = v.second
-// 	}
-
-// 	if v.operation == "" {
-// 		return nil
-// 	}
-
-// 	return v
-// }
-
-func (s *expressionStatement) statement() hyper.Statement {
+func (s *expressionStatement) statement() hyper.Statement { // TODO: check unfulfilled statements
 	if s == nil {
 		return nil
 	}
