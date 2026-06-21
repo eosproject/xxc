@@ -32,6 +32,9 @@ func (s *blockState) Resolve(p *Parser) bool {
 		return s.resolveKeywordFirst(p)
 	case hyper.TokenIdentifier:
 		return s.resolveIdentifierFirst(p)
+	case hyper.TokenOperator, hyper.TokenNumber, hyper.TokenStringLiteral:
+		p.back(1)
+		return s.resolveOperatorFirst(p)
 	}
 
 	if tok.Token == "}" && !s.root {
@@ -87,7 +90,7 @@ func (s *blockState) resolveDeclaration(p *Parser) bool {
 		p.pushState(fds)
 		s.emit(funcDecl)
 
-		return fds.Resolve(p)
+		return true
 	}
 
 	p.error(NewUnexpectedError(tok, "declaration"))
@@ -111,9 +114,15 @@ func (s *blockState) resolveKeywordFirst(p *Parser) bool {
 	return true
 }
 
-// func (s *blockState) resolveOperatorFirst() bool {
+func (s *blockState) resolveOperatorFirst(p *Parser) bool {
+	// now only expressions are supported
+	p.pushState(&expressionState{
+		emissionFunc: s.emit,
+	})
 
-// }
+	return true
+}
+
 // func (s *blockState) resolveExpression() bool {
 
 // }

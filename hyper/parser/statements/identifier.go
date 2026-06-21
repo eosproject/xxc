@@ -4,12 +4,12 @@ import (
 	"github.com/eosproject/xxc/hyper"
 )
 
-type Identifier struct {
+type IdentifierReference struct {
 	StatementType hyper.StatementType `json:"type"`
 
 	Identifier hyper.Identifier `json:"identifier"`
 }
 
-func (r Identifier) Type() hyper.StatementType {
+func (r IdentifierReference) Type() hyper.StatementType {
 	return r.StatementType
 }

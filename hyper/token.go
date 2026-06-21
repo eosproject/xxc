@@ -1,6 +1,9 @@
 package hyper
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 type TokenType int
 
@@ -72,4 +75,69 @@ func (t Token) IsStatementBreaker() bool {
 
 var EOFToken = Token{
 	Type: TokenEOF,
+}
+
+var binaryOperators = []string{
+	"and",
+	"or",
+	"xor",
+	"not",
+	"<<",
+	">>",
+	"!=",
+	"<=",
+	">=",
+	"==",
+	// "+=",
+	// "-=",
+	// "*=",
+	// "/=",
+	// "^=",
+	// "|=",
+	// "&=",
+	// "%=",
+	// "++",
+	// "--",
+	// "::",
+	// "[[",
+	// "]]",
+	"&&",
+	"||",
+	"<",
+	">",
+	// "!",
+	// "=",
+	"+",
+	"-",
+	"*",
+	"/",
+	"~",
+	// "@",
+	// "?",
+	// ":",
+	// ";",
+	"&",
+	"|",
+	"^",
+	// "[",
+	// "]",
+	// "(",
+	// ")",
+	// "{",
+	// "}",
+	// ",",
+	// ".",
+	"%",
+}
+
+func (t Token) IsBinaryOperation() bool {
+	return slices.Contains(binaryOperators, t.Token)
+}
+
+func (t Token) IsBraceOpening() bool {
+	return t.Token == "(" || t.Token == "["
+}
+
+func (t Token) IsBraceClosing() bool {
+	return t.Token == ")" || t.Token == "]"
 }

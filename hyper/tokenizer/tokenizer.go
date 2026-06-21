@@ -437,7 +437,10 @@ func (t *Tokenizer) secondPhaseTokenize(tokens []hyper.Token) (result []hyper.To
 
 func (t *Tokenizer) Tokenize(code string) []hyper.Token {
 	tokens := t.firstPhaseTokenize([]rune(code))
-	tokens = append(tokens, t.closeUnfinished(nil))
+	lastToken := t.closeUnfinished(nil)
+	if lastToken.Type != hyper.TokenUnknown {
+		tokens = append(tokens, lastToken)
+	}
 
 	tokens = t.secondPhaseTokenize(tokens)
 	if t.accumulator != nil {

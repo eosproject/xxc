@@ -6,6 +6,10 @@ const (
 	PackageControlStatement      StatementType = "pkg_control"
 	VariableDeclarationStatement StatementType = "var_decl"
 	FunctionDeclarationStatement StatementType = "func_decl"
+	IdentifierReferenceStatement StatementType = "identifier_reference"
+	NumberLiteralStatement       StatementType = "num_literal"
+	StringLiteralStatement       StatementType = "str_literal"
+	BinaryOperationStatement     StatementType = "binary_operation"
 )
 
 type Statement interface {
