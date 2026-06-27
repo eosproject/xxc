@@ -135,7 +135,7 @@ func (s *blockState) resolveOperatorFirst(p *Parser) bool {
 // }
 
 func (s *blockState) resolvePackageControl(p *Parser, firstTok *hyper.Token) bool {
-	ctl := statements.PackageControl{
+	ctl := &statements.PackageControl{
 		StatementType: hyper.PackageControlStatement,
 		ControlType:   statements.PackageControlType(firstTok.Token),
 	}

@@ -310,6 +310,10 @@ func (s *expressionStatement) finished() bool {
 		return true
 	}
 
+	if s.invocation {
+		return true
+	}
+
 	if s.operation != "" {
 		return s.first != nil && s.second != nil
 	}
@@ -319,33 +323,4 @@ func (s *expressionStatement) finished() bool {
 	}
 
 	return false
-}
-
-func (s *expressionStatement) track() string {
-	if s == nil {
-		return "null"
-	}
-
-	if s.number != nil {
-		return s.number.String()
-	}
-
-	if s.string != nil {
-		return "\"" + *s.string + "\""
-	}
-
-	if s.identifier != nil {
-		return s.identifier.Fullname
-	}
-
-	if s.operation != "" {
-		return "(" + s.first.track() + " " + s.operation + " " + s.second.track() + ")"
-	}
-
-	if s.brace != "" {
-		return "{" + s.braced.track() + "}"
-	}
-
-	return "unknown"
-
 }

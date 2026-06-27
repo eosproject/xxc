@@ -3,5 +3,5 @@ package helloworld;
 import std.io;
 
 void main() {
-    std::print("Hello world");
+    io.print("Hello world\n");
 }

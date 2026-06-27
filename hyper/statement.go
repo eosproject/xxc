@@ -26,6 +26,12 @@ type Identifier struct {
 	Fullname string `json:"fullname"`
 }
 
+func NewIdentifier(s string) *Identifier {
+	return &Identifier{
+		Fullname: s,
+	}
+}
+
 type Typename struct {
 	Const bool       `json:"const,omitempty"`
 	Name  Identifier `json:"indentifier"`

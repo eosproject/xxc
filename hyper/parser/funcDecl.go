@@ -9,10 +9,6 @@ type functionDeclarationState struct {
 	f *statements.FunctionDeclaration
 }
 
-func (s *prototypeState) Emit(stmts []hyper.Statement) {
-	panic(errWrongExpectation)
-}
-
 func (s *functionDeclarationState) Resolve(p *Parser) bool {
 	var tok *hyper.Token
 	for tok = p.eat(); tok != nil && tok.Type == hyper.TokenIdentifier; tok = p.eat() {

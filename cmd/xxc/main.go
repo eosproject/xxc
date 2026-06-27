@@ -11,6 +11,7 @@ import (
 	"github.com/eosproject/xxc/hyper"
 	"github.com/eosproject/xxc/hyper/parser"
 	"github.com/eosproject/xxc/hyper/tokenizer"
+	"github.com/eosproject/xxc/hyper/vm"
 	"github.com/eosproject/xxc/internal/helpers"
 	"github.com/urfave/cli/v3"
 )
@@ -24,7 +25,7 @@ func main() {
 				Name:  "pipeline",
 				Usage: "Trace through compiler pipeline",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "out-stage", Value: "parsed"},
+					&cli.StringFlag{Name: "out-stage", Value: "executed"},
 					&cli.StringFlag{Name: "in-stage", Value: "file"},
 					&cli.StringFlag{Name: "in", Aliases: []string{"i"}, Required: true},
 				},
@@ -98,6 +99,41 @@ func main() {
 							if err = printer.Encode(ast); err != nil {
 								return fmt.Errorf("json encode and write tokens dump: %w", err)
 							}
+							break
+						}
+
+						hctx := vm.New(ctx)
+						vm.InitSTDLIB(hctx)
+
+						ctors, err := vm.ProcessAST(ast)
+						if err != nil {
+							return fmt.Errorf("process ast: %w", err)
+						}
+						for _, v := range ctors {
+							_, err := v.Eval(hctx)
+							if err != nil {
+								return fmt.Errorf("construction stage: %w", err)
+							}
+						}
+
+						mainvar := hctx.Scope().Lookup(hyper.Identifier{Fullname: "main"})
+						if mainvar == nil {
+							return fmt.Errorf("no main func defined")
+						} else if !mainvar.Type().Compare(&vm.TypeInvocable) {
+							return fmt.Errorf("main is not invocable")
+						}
+						mainfn := mainvar.Get()
+						if mainfn == nil {
+							return fmt.Errorf("main func is nil")
+						}
+						fn := mainfn.(vm.ValueInvoker)
+						finalValue, err := fn.Invoke(hctx, nil) // TODO: pass args
+						if err != nil {
+							return fmt.Errorf("main stage: %w", err)
+						}
+						_ = finalValue
+					case "executed":
+						if outStage == "executed" {
 							break
 						}
 					}
